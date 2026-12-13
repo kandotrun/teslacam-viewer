@@ -124,7 +124,10 @@ makes no network requests.
 
 ## Development
 
-- Web: Node 24+, `just web-install`, `just web-dev`, `just web-check`, `just web-e2e`.
+- Web: Node 24.15+ (24 LTS), `just web-install`, `just web-dev`, `just web-check`, `just web-e2e`.
+  Run `npm run typecheck` in `apps/web` for TypeScript 7.0.2. The `typescript7` alias keeps the compiler
+  separate from TypeScript 6.0.3, which satisfies the `typescript-eslint` 8.75 peer range (<6.1).
+  Use a single compiler package again when the parser supports TypeScript 7.
 - Mac: Rust 1.96+, Xcode command line tools (the Metal Toolchain is not needed), ffmpeg/ffprobe for the
   media tests; `just mac-fixtures`, `just mac-test`, `just mac-run`, `apps/mac/scripts/bundle.sh` builds
   an unsigned `TeslaCam Viewer.app`.
