@@ -42,9 +42,9 @@ describe('createTaskPool', () => {
     const pending = [pool.run(read), pool.run(read)]
 
     pool.cancel()
+    await Promise.all(pending.map((task) => expect(task).rejects.toThrow('cancelled')))
     pool.cancel()
-    pending.push(pool.run(read))
-    for (const task of pending) await expect(task).rejects.toThrow('cancelled')
+    await expect(pool.run(read)).rejects.toThrow('cancelled')
     gate.resolve()
     await expect(running).rejects.toBe(failure)
     await expect(pool.run(read)).rejects.toThrow('cancelled')
