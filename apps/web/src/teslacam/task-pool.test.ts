@@ -30,6 +30,27 @@ describe('createTaskPool', () => {
     expect(peak).toBe(2)
   })
 
+  it('rejects every queued read and all later reads even when a running read fails', async () => {
+    const pool = createTaskPool(1)
+    const gate = deferred()
+    const failure = new Error('file removed')
+    const running = pool.run(async () => {
+      await gate.promise
+      throw failure
+    })
+    const read = vi.fn(async () => 'unexpected')
+    const pending = [pool.run(read), pool.run(read)]
+
+    pool.cancel()
+    await Promise.all(pending.map((task) => expect(task).rejects.toThrow('cancelled')))
+    pool.cancel()
+    await expect(pool.run(read)).rejects.toThrow('cancelled')
+    gate.resolve()
+    await expect(running).rejects.toBe(failure)
+    await expect(pool.run(read)).rejects.toThrow('cancelled')
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('stops starting queued tasks once cancelled', async () => {
     const pool = createTaskPool(1)
     const gate = deferred()
