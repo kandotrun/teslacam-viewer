@@ -34,6 +34,11 @@ describe('parseMetadataLocalTimestamp', () => {
     expect(timestamp?.timeLabel).toBe('12:00:30')
   })
 
+  it('scales short fractional seconds to milliseconds', () => {
+    expect(parseMetadataLocalTimestamp('2026-08-24T12:00:30.5Z')?.millisecond).toBe(500)
+    expect(parseMetadataLocalTimestamp('2026-08-24T12:00:30.05Z')?.millisecond).toBe(50)
+  })
+
   it('rejects timezone offsets and non-metadata formats', () => {
     expect(parseMetadataLocalTimestamp('2026-08-24T12:00:30+09:00')).toBeNull()
     expect(parseMetadataLocalTimestamp('2026-08-24_12-00-30')).toBeNull()
