@@ -25,6 +25,9 @@ export class TaskPoolCancelledError extends Error {
 }
 
 export function createTaskPool(limit: number): TaskPool {
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new RangeError('Task pool limit must be a positive integer')
+  }
   const queue: QueuedTask[] = []
   let running = 0
   let cancelled = false
@@ -46,7 +49,16 @@ export function createTaskPool(limit: number): TaskPool {
       }
       queue.push({
         start: () => {
-          task().then(resolve, reject).finally(() => {
+          let pending: Promise<T>
+          try {
+            pending = task()
+          } catch (error) {
+            running -= 1
+            reject(error)
+            startNext()
+            return
+          }
+          pending.then(resolve, reject).finally(() => {
             running -= 1
             startNext()
           })
