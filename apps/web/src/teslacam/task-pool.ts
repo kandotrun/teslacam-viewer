@@ -55,7 +55,6 @@ export function createTaskPool(limit: number): TaskPool {
           } catch (error) {
             running -= 1
             reject(error)
-            startNext()
             return
           }
           pending.then(resolve, reject).finally(() => {
