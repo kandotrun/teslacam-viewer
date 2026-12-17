@@ -70,6 +70,25 @@ describe('createTaskPool', () => {
     await expect(second).rejects.toThrow('cancelled')
     expect(started).toEqual([1])
   })
+
+  it('releases the slot and runs queued tasks when a task throws synchronously', async () => {
+    const pool = createTaskPool(1)
+    const syncFailure = new Error('sync boom')
+    const first = pool.run(() => {
+      throw syncFailure
+    })
+    const second = pool.run(async () => 'recovered')
+
+    await expect(first).rejects.toBe(syncFailure)
+    await expect(second).resolves.toBe('recovered')
+  })
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'rejects invalid concurrency limit %s',
+    (invalidLimit) => {
+      expect(() => createTaskPool(invalidLimit)).toThrow(RangeError)
+    },
+  )
 })
 
 describe('mapWithConcurrency', () => {
