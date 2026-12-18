@@ -1,5 +1,5 @@
-import { parseEventMetadata } from './event-metadata'
-import { MAX_METADATA_STRING_LENGTH, ScanLimitError } from './scan-limits'
+import { parseEventMetadata, readEventMetadata } from './event-metadata'
+import { MAX_EVENT_METADATA_SIZE, MAX_METADATA_STRING_LENGTH, ScanLimitError } from './scan-limits'
 
 describe('parseEventMetadata', () => {
   it('retains every known string field from valid metadata', () => {
@@ -54,4 +54,22 @@ describe('parseEventMetadata', () => {
       expect(() => parseEventMetadata(metadata)).toThrow(ScanLimitError)
     },
   )
+})
+
+describe('readEventMetadata', () => {
+  it('checks a growing file again before reading its contents', async () => {
+    const snapshot = new File(['x'.repeat(MAX_EVENT_METADATA_SIZE + 1)], 'event.json')
+    const text = vi.fn().mockResolvedValue('{"timestamp":"later"}')
+    Object.defineProperty(snapshot, 'text', { value: text })
+    const file = {
+      name: snapshot.name,
+      relativePath: snapshot.name,
+      size: 10,
+      type: 'application/json',
+      getFile: () => Promise.resolve(snapshot),
+    }
+
+    await expect(readEventMetadata(file)).rejects.toMatchObject({ kind: 'metadata-size' })
+    expect(text).not.toHaveBeenCalled()
+  })
 })
