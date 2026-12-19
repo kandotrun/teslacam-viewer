@@ -83,6 +83,28 @@ describe('createTaskPool', () => {
     await expect(second).resolves.toBe('recovered')
   })
 
+  it('drains the queue after consecutive synchronous failures behind an active read', async () => {
+    const pool = createTaskPool(1)
+    const gate = deferred()
+    const active = pool.run(() => gate.promise)
+    const failure = new Error('snapshot unavailable')
+    const broken = vi.fn((): Promise<void> => { throw failure })
+    const last = vi.fn(() => Promise.resolve('ready'))
+    const results = Promise.allSettled([active, pool.run(broken), pool.run(broken), pool.run(last)])
+
+    expect(broken).not.toHaveBeenCalled()
+    expect(last).not.toHaveBeenCalled()
+    gate.resolve()
+    expect(await results).toEqual([
+      { status: 'fulfilled', value: undefined },
+      { status: 'rejected', reason: failure },
+      { status: 'rejected', reason: failure },
+      { status: 'fulfilled', value: 'ready' },
+    ])
+    expect(broken).toHaveBeenCalledTimes(2)
+    expect(last).toHaveBeenCalledTimes(1)
+  })
+
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
     'rejects invalid concurrency limit %s',
     (invalidLimit) => {
