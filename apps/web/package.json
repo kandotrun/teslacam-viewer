@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "npm run build && vite preview",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "npm run build && wrangler deploy --config wrangler.json",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",
     "typecheck": "node node_modules/typescript7/bin/tsc -b",
     "lint": "eslint .",

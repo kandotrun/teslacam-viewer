@@ -33,7 +33,7 @@ web-check:
     npm run lint
     npm test -- --run
 
-# Build the production bundle into apps/web/dist
+# Build the production bundle into apps/web/.cloudflare/output
 [group('web')]
 [working-directory('apps/web')]
 web-build:
@@ -49,7 +49,7 @@ web-e2e:
 [group('web')]
 [working-directory('apps/web')]
 web-deploy-dry-run: web-build
-    npx wrangler deploy --dry-run
+    npx wrangler deploy --config wrangler.json --dry-run
 
 # ---------------------------------------------------------------------------
 # Mac (apps/mac)
