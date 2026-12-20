@@ -1,8 +1,10 @@
 import {
+  exportClockLabel,
   exportFileName,
   exportFormatValue,
   exportProgressClock,
   exportProgressLabel,
+  exportProgressPercent,
   exportReducer,
   exportSaveLabel,
   exportUnavailableReason,
@@ -38,6 +40,17 @@ describe('exportReducer', () => {
   it('ignores progress outside an export', () => {
     expect(exportReducer(initialExportState, { kind: 'progressed', progress: 0.5 })).toBe(initialExportState)
   })
+
+  it('ignores non-finite progress updates while exporting', () => {
+    const exporting = exportReducer(
+      exportReducer(initialExportState, { kind: 'started' }),
+      { kind: 'progressed', progress: 0.4 },
+    )
+
+    expect(exportReducer(exporting, { kind: 'progressed', progress: Number.NaN })).toBe(exporting)
+    expect(exportReducer(exporting, { kind: 'progressed', progress: Number.POSITIVE_INFINITY })).toBe(exporting)
+    expect(exportReducer(exporting, { kind: 'progressed', progress: Number.NEGATIVE_INFINITY })).toBe(exporting)
+  })
 })
 
 describe('export copy', () => {
@@ -54,6 +67,20 @@ describe('export copy', () => {
     expect(exportFileName('2026-08-20_20-45-00', 'mp4')).toBe('TeslaCam-2026-08-20_20-45-00-vehicle.mp4')
     expect(exportProgressLabel(0.426)).toBe('書き出し中 42%')
     expect(exportProgressClock(0.5, 60)).toBe('00:30 / 01:00')
+  })
+
+  it('sanitizes out-of-range and non-finite progress and clock values', () => {
+    expect(exportProgressPercent(Number.NaN)).toBe('0%')
+    expect(exportProgressPercent(Number.NEGATIVE_INFINITY)).toBe('0%')
+    expect(exportProgressPercent(Number.POSITIVE_INFINITY)).toBe('100%')
+    expect(exportClockLabel(-5)).toBe('00:00')
+    expect(exportClockLabel(Number.NaN)).toBe('00:00')
+    expect(exportClockLabel(Number.POSITIVE_INFINITY)).toBe('00:00')
+    expect(exportProgressClock(-0.2, 60)).toBe('00:00 / 01:00')
+    expect(exportProgressClock(1.5, 60)).toBe('01:00 / 01:00')
+    expect(exportProgressClock(Number.NaN, 60)).toBe('00:00 / 01:00')
+    expect(exportProgressClock(0.5, -10)).toBe('00:00 / 00:00')
+    expect(exportProgressClock(0.5, Number.NaN)).toBe('00:00 / 00:00')
   })
 
   it('falls back to a generic error message', () => {
