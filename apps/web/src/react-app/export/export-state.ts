@@ -35,8 +35,8 @@ export function exportReducer(state: ExportState, action: ExportAction): ExportS
     case 'started':
       return { status: 'exporting', progress: 0 }
     case 'progressed':
-      return state.status === 'exporting'
-        ? { status: 'exporting', progress: Math.min(1, Math.max(0, action.progress)) }
+      return state.status === 'exporting' && Number.isFinite(action.progress)
+        ? { status: 'exporting', progress: clampProgress(action.progress) }
         : state
     case 'completed':
       return { status: 'complete', result: action.result }
@@ -69,9 +69,14 @@ export function exportFileName(timestamp: string, extension: 'mp4' | 'webm'): st
   return `TeslaCam-${timestamp}-vehicle.${extension}`
 }
 
+function clampProgress(progress: number): number {
+  if (Number.isNaN(progress)) return 0
+  return Math.min(1, Math.max(0, progress))
+}
+
 /** `42%` */
 export function exportProgressPercent(progress: number): string {
-  return `${Math.floor(Math.min(1, Math.max(0, progress)) * 100)}%`
+  return `${Math.floor(clampProgress(progress) * 100)}%`
 }
 
 /** `書き出し中 42%` */
@@ -81,12 +86,14 @@ export function exportProgressLabel(progress: number): string {
 
 /** `00:30 / 01:00` over the nominal event duration. */
 export function exportProgressClock(progress: number, durationSeconds: number): string {
-  return `${exportClockLabel(progress * durationSeconds)} / ${exportClockLabel(durationSeconds)}`
+  const safeDuration = Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 0
+  return `${exportClockLabel(clampProgress(progress) * safeDuration)} / ${exportClockLabel(safeDuration)}`
 }
 
 export function exportClockLabel(seconds: number): string {
-  const minutes = Math.floor(seconds / 60)
-  const remainder = Math.floor(seconds % 60)
+  const safeSeconds = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0
+  const minutes = Math.floor(safeSeconds / 60)
+  const remainder = safeSeconds % 60
   return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
 }
 
