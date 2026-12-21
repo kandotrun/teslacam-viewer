@@ -47,16 +47,20 @@ export function presentationLead(frame: PresentedFrame, clock: ClockReading): nu
 export type LeadEstimate = { readonly lead: number; readonly frames: number }
 
 export function nextLeadEstimate(estimate: LeadEstimate | undefined, lead: number): LeadEstimate {
-  const frames = (estimate?.frames ?? 0) + 1
+  if (!Number.isFinite(lead)) return estimate ?? { lead: 0, frames: 0 }
+  const validEstimate = estimate !== undefined && Number.isFinite(estimate.lead) ? estimate : undefined
+  const frames = (validEstimate?.frames ?? 0) + 1
   // Until the warm-up ends the estimate only holds the latest lead, where the average then starts.
-  if (estimate === undefined || frames <= frameSyncTuning.leadWarmupFrames + 1) return { lead, frames }
-  return { lead: estimate.lead + frameSyncTuning.leadSmoothing * (lead - estimate.lead), frames }
+  if (validEstimate === undefined || frames <= frameSyncTuning.leadWarmupFrames + 1) return { lead, frames }
+  return { lead: validEstimate.lead + frameSyncTuning.leadSmoothing * (lead - validEstimate.lead), frames }
 }
 
 /** The averaged lead once enough frames were seen after the warm-up, else null. */
 export function knownLead(estimate: LeadEstimate | undefined): number | null {
   const framesToTrust = frameSyncTuning.leadWarmupFrames + frameSyncTuning.leadFramesBeforeUse
-  return estimate !== undefined && estimate.frames >= framesToTrust ? estimate.lead : null
+  return estimate !== undefined && estimate.frames >= framesToTrust && Number.isFinite(estimate.lead)
+    ? estimate.lead
+    : null
 }
 
 export type FollowerSync = {
@@ -86,8 +90,20 @@ export function syncFollower(
   state: FollowerSync,
   { drift, rate, sourceTime, now }: FollowerInput,
 ): { readonly state: FollowerSync; readonly action: FollowerAction } {
+  const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1
+  if (!Number.isFinite(drift)) {
+    return {
+      state: { nudging: false, seekedAt: state.seekedAt },
+      action: { kind: 'rate', playbackRate: safeRate },
+    }
+  }
   const tuning = frameSyncTuning
-  if (Math.abs(drift) > tuning.seekBeyondSeconds && now - state.seekedAt >= tuning.seekCooldownMs) {
+  if (
+    Math.abs(drift) > tuning.seekBeyondSeconds
+    && Number.isFinite(sourceTime)
+    && Number.isFinite(now)
+    && now - state.seekedAt >= tuning.seekCooldownMs
+  ) {
     return { state: { nudging: false, seekedAt: now }, action: { kind: 'seek', mediaTime: sourceTime } }
   }
   const nudging = Math.abs(drift) > (state.nudging ? tuning.settleWithinSeconds : tuning.nudgeBeyondSeconds)
@@ -95,6 +111,6 @@ export function syncFollower(
   const steps = Math.round(nudge * tuning.nudgeSteps)
   return {
     state: { nudging, seekedAt: state.seekedAt },
-    action: { kind: 'rate', playbackRate: rate * (1 - steps / tuning.nudgeSteps) },
+    action: { kind: 'rate', playbackRate: safeRate * (1 - steps / tuning.nudgeSteps) },
   }
 }

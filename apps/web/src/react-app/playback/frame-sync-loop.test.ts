@@ -163,4 +163,26 @@ describe('createFrameSyncLoop', () => {
     expect(back.element.playbackRate).toBe(2)
     expect(front.element.playbackRate).toBe(2)
   })
+
+  it('keeps steering followers after a glitchy frame delivers a non-finite mediaTime', () => {
+    const front = fakeVideo(10)
+    const back = fakeVideo(10)
+    const runtime = runtimeWith({ front, back }, 'front')
+    const loop = createFrameSyncLoop(runtime)
+    loop.watch(front.element)
+    loop.watch(back.element)
+
+    for (let frame = 0; frame < 25; frame += 1) {
+      const at = 1_000 + frame * 16.7
+      back.present(10, at)
+      front.present(10, at)
+    }
+
+    // One corrupt callback on the source camera must not permanently disable sync.
+    front.present(Number.NaN, 2_000)
+
+    back.element.currentTime = 9.4
+    front.present(10, 2_016.7)
+    expect(back.element.currentTime).toBe(10)
+  })
 })

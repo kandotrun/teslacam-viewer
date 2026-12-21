@@ -58,6 +58,22 @@ describe('syncFollower', () => {
   it('rounds nudges to steps of 0.5 % so the rate is not rewritten on every frame', () => {
     expect(steer({ drift: 0.0051 }).action).toEqual(steer({ drift: 0.0049 }).action)
   })
+
+  it('ignores non-finite drift, sourceTime, or playback rate without seeking to NaN or emitting NaN rates', () => {
+    expect(steer({ drift: Number.NaN, rate: 2 })).toEqual({
+      state: { nudging: false, seekedAt: Number.NEGATIVE_INFINITY },
+      action: { kind: 'rate', playbackRate: 2 },
+    })
+    expect(steer({ drift: Number.POSITIVE_INFINITY, rate: 1.5 }).action).toEqual({
+      kind: 'rate',
+      playbackRate: 1.5,
+    })
+    expect(steer({ drift: -0.5, sourceTime: Number.NaN }).action.kind).toBe('rate')
+    expect(steer({ drift: 0.02, rate: Number.NaN }).action).toEqual({
+      kind: 'rate',
+      playbackRate: 1 - 0.08,
+    })
+  })
 })
 
 describe('presentation lead', () => {
@@ -76,5 +92,23 @@ describe('presentation lead', () => {
     }
     expect(knownLead(estimate)).toBeCloseTo(0.03)
     expect(knownLead(nextLeadEstimate(estimate, 0.3))).toBeCloseTo(0.03 + frameSyncTuning.leadSmoothing * 0.27)
+  })
+
+  it('ignores non-finite lead samples so one bad frame cannot permanently poison lead estimation', () => {
+    const framesToTrust = frameSyncTuning.leadWarmupFrames + frameSyncTuning.leadFramesBeforeUse
+    let estimate = nextLeadEstimate(undefined, Number.NaN)
+    expect(estimate).toEqual({ lead: 0, frames: 0 })
+    expect(knownLead(estimate)).toBeNull()
+
+    for (let frame = 0; frame < framesToTrust; frame += 1) estimate = nextLeadEstimate(estimate, 0.02)
+    expect(knownLead(estimate)).toBeCloseTo(0.02)
+
+    const afterNan = nextLeadEstimate(estimate, Number.NaN)
+    expect(afterNan).toEqual(estimate)
+    expect(knownLead(afterNan)).toBeCloseTo(0.02)
+
+    const afterInf = nextLeadEstimate(afterNan, Number.POSITIVE_INFINITY)
+    expect(afterInf).toEqual(estimate)
+    expect(knownLead({ lead: Number.NaN, frames: framesToTrust })).toBeNull()
   })
 })

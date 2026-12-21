@@ -44,6 +44,7 @@ export function createFrameSyncLoop(runtime: PlaybackRuntime): FrameSyncLoop {
     }
     if (source.playbackRate !== runtime.rate) source.playbackRate = runtime.rate
     const sourceTime = source.currentTime
+    if (!Number.isFinite(sourceTime)) return
     const sourceLead = knownLead(leads.get(source))
     for (const [cameraId, { element }] of runtime.registrations) {
       if (element === source || !runtime.readyCameras.has(cameraId) || !canFollow(element)) continue
@@ -88,10 +89,12 @@ export function createFrameSyncLoop(runtime: PlaybackRuntime): FrameSyncLoop {
       handles.delete(element)
       followers.delete(element)
       leads.delete(element)
+      if (lastSource === element) lastSource = null
     },
     reset: () => {
       followers.clear()
       leads.clear()
+      lastSource = null
       for (const { element } of runtime.registrations.values()) element.playbackRate = runtime.rate
     },
   }
