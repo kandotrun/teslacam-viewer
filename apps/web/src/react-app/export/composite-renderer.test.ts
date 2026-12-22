@@ -349,4 +349,60 @@ describe('renderCompositeSegment', () => {
     })).rejects.toMatchObject({ code: 'aborted' })
     expect(preAbortedClip.video.play).not.toHaveBeenCalled()
   })
+
+  it('rejects immediately if aborted while initial play() is pending and pauses clips that settle later', async () => {
+    const animation = animationDriver()
+    let resolveFirstPlay: (() => void) | undefined
+    const createPendingClip = (cameraId: CameraId, onPlay: () => Promise<void>) => {
+      const video = document.createElement('video')
+      const playSpy = vi.fn(onPlay)
+      const pauseSpy = vi.fn()
+      Object.defineProperties(video, {
+        duration: { value: 0.5 },
+        videoWidth: { value: 1920 },
+        videoHeight: { value: 1080 },
+        readyState: { value: HTMLMediaElement.HAVE_CURRENT_DATA },
+        play: { value: playSpy },
+        pause: { value: pauseSpy },
+      })
+      return { clip: { cameraId, video, duration: 0.5 } satisfies CompositeRenderClip, playSpy, pauseSpy }
+    }
+
+    const lateClip = createPendingClip('front', () => new Promise<void>((resolve) => {
+      resolveFirstPlay = resolve
+    }))
+    const hangingClip = createPendingClip('back', () => new Promise<void>(() => undefined))
+
+    const controller = new AbortController()
+    const rendered = renderCompositeSegment({
+      clips: [lateClip.clip, hangingClip.clip],
+      drawFrame: () => undefined,
+      drawVideo: () => undefined,
+      segmentIndex: 0,
+      segmentCount: 1,
+      recorder: recorder(),
+      signal: controller.signal,
+      runtime: {
+        ...animation.runtime,
+        now: () => 0,
+        isPageVisible: () => true,
+        subscribePageVisibility: () => () => undefined,
+      },
+    })
+
+    expect(lateClip.playSpy).toHaveBeenCalledTimes(1)
+    expect(hangingClip.playSpy).toHaveBeenCalledTimes(1)
+
+    controller.abort()
+    // Must reject without waiting for either initial play() promise to settle.
+    await expect(rendered).rejects.toMatchObject({ code: 'aborted' })
+    const pausesAfterAbort = lateClip.pauseSpy.mock.calls.length
+    expect(pausesAfterAbort).toBeGreaterThanOrEqual(1)
+
+    // When a pending initial play() eventually fulfills, pause it even if another clip never settles.
+    resolveFirstPlay?.()
+    await vi.waitFor(() => {
+      expect(lateClip.pauseSpy.mock.calls.length).toBeGreaterThan(pausesAfterAbort)
+    })
+  })
 })

@@ -43,8 +43,25 @@ function playbackFailed(): CompositeVideoExportError {
   return new CompositeVideoExportError('recording-failed', '動画を再生できないため、書き出しを開始できません。')
 }
 
-async function playableClips(clips: readonly CompositeRenderClip[]): Promise<readonly CompositeRenderClip[]> {
-  const settled = await Promise.allSettled(clips.map(({ video }) => video.play()))
+function invokePlay(video: HTMLVideoElement): Promise<void> {
+  try {
+    return Promise.resolve(video.play())
+  } catch (error) {
+    return Promise.reject(error)
+  }
+}
+
+async function playableClips(
+  clips: readonly CompositeRenderClip[],
+  shouldPauseOnSettle?: () => boolean,
+): Promise<readonly CompositeRenderClip[]> {
+  const settled = await Promise.allSettled(
+    clips.map(({ video }) =>
+      invokePlay(video).then(() => {
+        if (shouldPauseOnSettle?.()) video.pause()
+      }),
+    ),
+  )
   return clips.filter((_, index) => settled[index]?.status === 'fulfilled')
 }
 
@@ -52,9 +69,40 @@ function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true
 }
 
+function startPlayableClips(
+  clips: readonly CompositeRenderClip[],
+  signal: AbortSignal | undefined,
+): Promise<readonly CompositeRenderClip[]> {
+  if (isAborted(signal)) return Promise.reject(exportAborted())
+  let aborted = false
+  const started = playableClips(clips, () => aborted || isAborted(signal))
+  if (!signal) return started
+  return new Promise<readonly CompositeRenderClip[]>((resolve, reject) => {
+    const handleAbort = () => {
+      aborted = true
+      for (const { video } of clips) video.pause()
+      reject(exportAborted())
+    }
+    if (signal.aborted) {
+      handleAbort()
+      return
+    }
+    signal.addEventListener('abort', handleAbort, { once: true })
+    void started.then((playable) => {
+      signal.removeEventListener('abort', handleAbort)
+      if (aborted || signal.aborted) {
+        aborted = true
+        for (const { video } of playable) video.pause()
+        reject(exportAborted())
+        return
+      }
+      resolve(playable)
+    })
+  })
+}
+
 export async function renderCompositeSegment(options: CompositeRenderOptions): Promise<void> {
-  if (isAborted(options.signal)) throw exportAborted()
-  let activeClips = await playableClips(options.clips)
+  let activeClips = await startPlayableClips(options.clips, options.signal)
   if (isAborted(options.signal)) {
     for (const { video } of activeClips) video.pause()
     throw exportAborted()
@@ -146,7 +194,7 @@ export async function renderCompositeSegment(options: CompositeRenderOptions): P
         }
         await options.recorder.resume()
         if (settled || !visible) return
-        const resumedClips = await playableClips(activeClips)
+        const resumedClips = await playableClips(activeClips, () => settled || !visible)
         if (settled || !visible) {
           for (const { video } of resumedClips) video.pause()
           return
