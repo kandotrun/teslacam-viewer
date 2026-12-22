@@ -48,8 +48,17 @@ async function playableClips(clips: readonly CompositeRenderClip[]): Promise<rea
   return clips.filter((_, index) => settled[index]?.status === 'fulfilled')
 }
 
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true
+}
+
 export async function renderCompositeSegment(options: CompositeRenderOptions): Promise<void> {
+  if (isAborted(options.signal)) throw exportAborted()
   let activeClips = await playableClips(options.clips)
+  if (isAborted(options.signal)) {
+    for (const { video } of activeClips) video.pause()
+    throw exportAborted()
+  }
   if (activeClips.length === 0) throw playbackFailed()
   const duration = Math.max(...activeClips.map((clip) => clip.duration))
 
@@ -136,7 +145,13 @@ export async function renderCompositeSegment(options: CompositeRenderOptions): P
           return
         }
         await options.recorder.resume()
-        activeClips = await playableClips(activeClips)
+        if (settled || !visible) return
+        const resumedClips = await playableClips(activeClips)
+        if (settled || !visible) {
+          for (const { video } of resumedClips) video.pause()
+          return
+        }
+        activeClips = resumedClips
         if (activeClips.length === 0) throw playbackFailed()
         scheduleFrame()
       })
