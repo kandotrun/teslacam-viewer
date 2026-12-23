@@ -206,4 +206,203 @@ describe('renderCompositeSegment', () => {
 
     await expect(rendered).rejects.toMatchObject({ code: 'recording-failed' })
   })
+
+  it('does not leave videos playing or schedule a frame if hidden again while resume is pending', async () => {
+    const animation = animationDriver()
+    const source = clip(0.5)
+    let visible = true
+    let visibilityListener: (nextVisible: boolean) => void = () => undefined
+    let resolveResume: (() => void) | undefined
+    const lifecycle = {
+      pause: vi.fn(async () => undefined),
+      resume: vi.fn(() => new Promise<void>((resolve) => {
+        resolveResume = resolve
+      })),
+      subscribeFailure: () => () => undefined,
+    }
+    const controller = new AbortController()
+    const rendered = renderCompositeSegment({
+      clips: [source],
+      drawFrame: () => undefined,
+      drawVideo: () => undefined,
+      segmentIndex: 0,
+      segmentCount: 1,
+      recorder: lifecycle,
+      signal: controller.signal,
+      runtime: {
+        ...animation.runtime,
+        now: () => 0,
+        isPageVisible: () => visible,
+        subscribePageVisibility: (listener) => {
+          visibilityListener = listener
+          return () => undefined
+        },
+      },
+    })
+    await animation.waitUntilScheduled()
+    expect(source.video.play).toHaveBeenCalledTimes(1)
+
+    visible = false
+    visibilityListener(false)
+    await Promise.resolve()
+
+    visible = true
+    visibilityListener(true)
+    await vi.waitFor(() => {
+      expect(lifecycle.resume).toHaveBeenCalledTimes(1)
+    })
+
+    visible = false
+    visibilityListener(false)
+    resolveResume?.()
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(source.video.play).toHaveBeenCalledTimes(1)
+
+    controller.abort()
+    await expect(rendered).rejects.toMatchObject({ code: 'aborted' })
+  })
+
+  it('pauses videos if aborted while play() is pending during resume and rejects already-aborted signals', async () => {
+    const animation = animationDriver()
+    let resolveSecondPlay: (() => void) | undefined
+    let playCount = 0
+    const video = document.createElement('video')
+    const playSpy = vi.fn(() => {
+      playCount += 1
+      if (playCount === 1) return Promise.resolve()
+      return new Promise<void>((resolve) => {
+        resolveSecondPlay = resolve
+      })
+    })
+    const pauseSpy = vi.fn()
+    Object.defineProperties(video, {
+      duration: { value: 0.5 },
+      videoWidth: { value: 1920 },
+      videoHeight: { value: 1080 },
+      readyState: { value: HTMLMediaElement.HAVE_CURRENT_DATA },
+      play: { value: playSpy },
+      pause: { value: pauseSpy },
+    })
+    const source: CompositeRenderClip = { cameraId: 'front', video, duration: 0.5 }
+    const lifecycle = recorder()
+    let visible = true
+    let visibilityListener: (nextVisible: boolean) => void = () => undefined
+    const controller = new AbortController()
+    const rendered = renderCompositeSegment({
+      clips: [source],
+      drawFrame: () => undefined,
+      drawVideo: () => undefined,
+      segmentIndex: 0,
+      segmentCount: 1,
+      recorder: lifecycle,
+      signal: controller.signal,
+      runtime: {
+        ...animation.runtime,
+        now: () => 0,
+        isPageVisible: () => visible,
+        subscribePageVisibility: (listener) => {
+          visibilityListener = listener
+          return () => undefined
+        },
+      },
+    })
+    await animation.waitUntilScheduled()
+
+    visible = false
+    visibilityListener(false)
+    await Promise.resolve()
+    visible = true
+    visibilityListener(true)
+    await vi.waitFor(() => {
+      expect(playSpy).toHaveBeenCalledTimes(2)
+    })
+
+    controller.abort()
+    await expect(rendered).rejects.toMatchObject({ code: 'aborted' })
+    const pausesBeforeResolve = pauseSpy.mock.calls.length
+
+    resolveSecondPlay?.()
+    await vi.waitFor(() => {
+      expect(pauseSpy.mock.calls.length).toBeGreaterThan(pausesBeforeResolve)
+    })
+
+    const preAborted = new AbortController()
+    preAborted.abort()
+    const preAbortedClip = clip(0.5)
+    await expect(renderCompositeSegment({
+      clips: [preAbortedClip],
+      drawFrame: () => undefined,
+      drawVideo: () => undefined,
+      segmentIndex: 0,
+      segmentCount: 1,
+      recorder: recorder(),
+      signal: preAborted.signal,
+      runtime: {
+        ...animation.runtime,
+        now: () => 0,
+        isPageVisible: () => true,
+        subscribePageVisibility: () => () => undefined,
+      },
+    })).rejects.toMatchObject({ code: 'aborted' })
+    expect(preAbortedClip.video.play).not.toHaveBeenCalled()
+  })
+
+  it('rejects immediately if aborted while initial play() is pending and pauses clips that settle later', async () => {
+    const animation = animationDriver()
+    let resolveFirstPlay: (() => void) | undefined
+    const createPendingClip = (cameraId: CameraId, onPlay: () => Promise<void>) => {
+      const video = document.createElement('video')
+      const playSpy = vi.fn(onPlay)
+      const pauseSpy = vi.fn()
+      Object.defineProperties(video, {
+        duration: { value: 0.5 },
+        videoWidth: { value: 1920 },
+        videoHeight: { value: 1080 },
+        readyState: { value: HTMLMediaElement.HAVE_CURRENT_DATA },
+        play: { value: playSpy },
+        pause: { value: pauseSpy },
+      })
+      return { clip: { cameraId, video, duration: 0.5 } satisfies CompositeRenderClip, playSpy, pauseSpy }
+    }
+
+    const lateClip = createPendingClip('front', () => new Promise<void>((resolve) => {
+      resolveFirstPlay = resolve
+    }))
+    const hangingClip = createPendingClip('back', () => new Promise<void>(() => undefined))
+
+    const controller = new AbortController()
+    const rendered = renderCompositeSegment({
+      clips: [lateClip.clip, hangingClip.clip],
+      drawFrame: () => undefined,
+      drawVideo: () => undefined,
+      segmentIndex: 0,
+      segmentCount: 1,
+      recorder: recorder(),
+      signal: controller.signal,
+      runtime: {
+        ...animation.runtime,
+        now: () => 0,
+        isPageVisible: () => true,
+        subscribePageVisibility: () => () => undefined,
+      },
+    })
+
+    expect(lateClip.playSpy).toHaveBeenCalledTimes(1)
+    expect(hangingClip.playSpy).toHaveBeenCalledTimes(1)
+
+    controller.abort()
+    // Must reject without waiting for either initial play() promise to settle.
+    await expect(rendered).rejects.toMatchObject({ code: 'aborted' })
+    const pausesAfterAbort = lateClip.pauseSpy.mock.calls.length
+    expect(pausesAfterAbort).toBeGreaterThanOrEqual(1)
+
+    // When a pending initial play() eventually fulfills, pause it even if another clip never settles.
+    resolveFirstPlay?.()
+    await vi.waitFor(() => {
+      expect(lateClip.pauseSpy.mock.calls.length).toBeGreaterThan(pausesAfterAbort)
+    })
+  })
 })
