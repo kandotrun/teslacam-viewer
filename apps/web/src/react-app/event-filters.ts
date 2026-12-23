@@ -29,15 +29,20 @@ export function categoryLabel(category: ClipCategory): string {
   }
 }
 
+/** NFKC folds full-width digits, `：`/`－`, ideographic spaces and half-width katakana typed through an IME. */
+function normalizedSearchText(text: string): string {
+  return text.normalize('NFKC').toLowerCase()
+}
+
 export function eventMatchesFilters(event: TeslaCamEvent, filters: EventFilters): boolean {
   if (filters.category !== 'all' && event.category !== filters.category) return false
   if (filters.dateKey !== null && !event.timestamp.startsWith(filters.dateKey)) return false
-  const query = filters.query.trim().toLowerCase()
+  const query = normalizedSearchText(filters.query).trim()
   return (
     query === '' ||
-    `${eventTime(event.timestamp)} ${event.category} ${categoryLabel(event.category)}`
-      .toLowerCase()
-      .includes(query)
+    normalizedSearchText(
+      `${eventTime(event.timestamp)} ${event.category} ${categoryLabel(event.category)}`,
+    ).includes(query)
   )
 }
 
